@@ -105,7 +105,7 @@ echo 2 | sudo tee /sys/class/hwmon/hwmon*/pwm1_enable
 
 ### Tuning the auto curve
 
-The EC's automatic curve (`pwm1_enable=2`, the default and recommended mode) is tunable through four driver attributes — the same four values as the BIOS fan setup, live and scriptable. See ["The EC auto curve"](#the-ec-auto-curve-offsets-0x280x2b) for the curve model; in short: `duty/255 = start_pwm + (T − start_temp) × slope`, jumping to 255 at `full_temp`.
+The EC's automatic curve (`pwm1_enable=2`, the default mode, and the fallback whenever fan2go isn't running) is tunable through four driver attributes — the same four values as the BIOS fan setup, live and scriptable. See ["The EC auto curve"](#the-ec-auto-curve-offsets-0x280x2b) for the curve model; in short: `duty/255 = start_pwm + (T − start_temp) × slope`, jumping to 255 at `full_temp`.
 
 A `full_temp` above 100 is unreachable (the EC temperature saturates at 100 °C) and turns that jump into a cap on the curve — **but the jump is also the firmware's only thermal-emergency path, so you get the cap or the emergency full-speed net, never both.** The reference tune below chooses the cap deliberately, leaving CPU self-throttling at Tjmax as the backstop.
 
@@ -152,6 +152,52 @@ sudo modprobe -r it5570_fan && sudo modprobe it5570_fan
 ```
 
 Note: modprobe.d only affects `modprobe` and the boot-time autoload — `make insmod` bypasses it.
+
+### Fan control with fan2go
+
+The EC auto curve is a single straight line evaluated on whole degrees. At slope 3, every 1 °C step moves the duty target by 3/255 (~36 RPM), so the ordinary 1–3 °C wobble of an idle CPU turns into a slow, audible swell that repeats every few seconds. The firmware's ramp limiter (~2 duty steps/s) also needs about a minute to climb from idle to the cap. Neither can be changed through the four curve parameters.
+
+[fan2go](https://github.com/markusressel/fan2go) fixes both from userspace while the driver stays a plain hwmon driver. The example [`fan2go.yaml`](fan2go.yaml) in this repo:
+
+- reads the CPU package temperature from `coretemp`, which tracks load faster than the EC sensor, averaged over 5 s so short spikes don't move the fan
+- uses a `staircase` curve: fixed speed plateaus from ~930 RPM at idle up to 201/255 (~2490 RPM) at 80 °C
+- rises to a higher plateau immediately, but falls back only once the temperature is 4 °C below that plateau's threshold (`hysteresis.down`)
+- glides between plateaus at 3 pwm per 200 ms (~180 RPM/s), so idle to the cap takes ~9 s
+- never stops the fan (`neverStop`, `minPwm`) and hands control back to the EC curve when fan2go exits (`onExit: restore` → `pwm1_enable=2`)
+
+The plateau values are tuned for the 92 mm Arctic P9 PWM CO listed under [Tested Hardware](#tested-hardware), not the stock fan. With a different fan, re-run the calibration (below) and re-check the idle floor and plateaus by ear.
+
+The example is written for fan2go **0.16.0**. The fan2go README on GitHub tracks unreleased code and documents keys that 0.16.0 doesn't accept, so check `fan2go version` against it.
+
+**Setup** (Arch/Manjaro: `fan2go` from the AUR):
+
+```bash
+sudo install -Dm644 fan2go.yaml /etc/fan2go/fan2go.yaml
+sudo fan2go config validate
+
+# First run in the foreground, with the machine idle: fan2go measures the
+# fan's PWM -> RPM curve once and stores it in /var/lib/fan2go. The sweep
+# runs the fan from its 10 % floor up to full speed; the driver's floor
+# means the fan never stops, which fan2go handles. Ctrl+C once control starts.
+sudo fan2go -c /etc/fan2go/fan2go.yaml
+
+cat /sys/class/hwmon/hwmon*/pwm1_enable   # 2 = handed back to the EC curve
+
+sudo systemctl enable --now fan2go
+journalctl -u fan2go -f
+```
+
+**Re-calibrating** (after a fan swap): `sudo systemctl stop fan2go && sudo fan2go -c /etc/fan2go/fan2go.yaml fan --id cpu reset`, then repeat the foreground first run.
+
+**Watching the control loop:** [fan2go-tui](https://github.com/markusressel/fan2go-tui) (AUR `fan2go-tui`) shows the live sensor, curve, and fan values. It talks to the read-only, localhost-only `api` block in the example config. Avoid `fan2go fan --id cpu speed …` and `… mode …` while the daemon runs: they write to the fan and fight the controller.
+
+**How it interacts with the driver:**
+
+- fan2go writes `pwm1_enable=1`, and the driver sets the duty before entering manual mode, so the fan never drops to zero when control changes hands.
+- The EC stores manual duty in whole percent, so `pwm1` reads back within ±1 of what was written (100 reads 99). fan2go learns this mapping during calibration; leave `setPwmToGetPwmMap` at its default.
+- On suspend the driver hands control to the EC curve; on resume it re-applies manual mode and the last duty.
+- If fan2go crashes, the fan holds its last duty until systemd restarts the service (10 s). Keep a persistent EC curve configured (see above): it runs the fan whenever fan2go has exited cleanly or isn't started.
+- To go back to EC-only control: `sudo systemctl disable --now fan2go`.
 
 ### Thermal safety
 
