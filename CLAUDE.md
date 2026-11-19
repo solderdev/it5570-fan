@@ -42,11 +42,17 @@ and refuses to bind on the upstream hardware.
 - Packaging is out of scope: no AUR/PKGBUILD. Supported install path:
   clone → `make dkms-install` (DKMS registration, module install,
   modules-load.d autoload).
-- Fan control: the persistent EC auto curve is the full solution — no
-  fancontrol/thinkfan/daemon. The firmware's thermal-emergency branch
-  only runs in auto mode, so a manual-mode daemon is strictly less
-  safe; the SSD sits outside the CPU fan's airflow, so non-CPU temp
-  sources are irrelevant.
+- Fan control: fan2go (userspace, AUR; config written for 0.16.0)
+  drives the fan in manual mode: a staircase curve with down-hysteresis
+  on the coretemp package temperature. The example config `fan2go.yaml`
+  ships in the repo; setup is in README "Fan control with fan2go". The
+  EC curve can't fix the idle swell (whole-degree input, each degree
+  moves the fan by slope x 12 RPM) or the slow ramp (~2 steps/s, fixed
+  in firmware). Manual mode costs no safety with `full_temp=101`, which
+  already disables the firmware's only emergency branch. The EC curve
+  stays the fallback whenever fan2go isn't running. Keep control logic
+  out of the driver. The SSD sits outside the CPU fan's airflow, so
+  non-CPU temp sources are irrelevant.
 - Curve persistence: solved. Module params (curve_slope, curve_start_pwm,
   curve_start_temp, curve_full_temp; /etc/modprobe.d/it5570_fan-curve.conf,
   template ships via dkms-install) re-apply the curve at probe and resume;
