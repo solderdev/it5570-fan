@@ -47,7 +47,7 @@ and refuses to bind on the upstream hardware.
   on the coretemp package temperature. The example config `fan2go.yaml`
   ships in the repo; setup is in README "Fan control with fan2go". The
   EC curve can't fix the idle swell (whole-degree input, each degree
-  moves the fan by slope x 12 RPM) or the slow ramp (~2 steps/s, fixed
+  moves the fan by slope x ~8 RPM) or the slow ramp (~2 steps/s, fixed
   in firmware). Manual mode costs no safety with `full_temp=101`, which
   already disables the firmware's only emergency branch. The EC curve
   stays the fallback whenever fan2go isn't running. Keep control logic

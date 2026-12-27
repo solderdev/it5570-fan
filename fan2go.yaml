@@ -1,9 +1,9 @@
 # fan2go config for the LattePanda Sigma (it5570_fan driver).
 # Written for fan2go 0.16.0. Install: see README "Fan control with fan2go".
 #
-# Tuned for a 92 mm Arctic P9 PWM CO fitted in place of the stock fan.
-# The RPM figures below and the rule of thumb RPM ~ 12 * pwm + 74
-# (saturating ~3050) describe that fan. With any other fan, re-run the
+# Tuned for a 92 mm Noctua NF-A9 PWM fitted in place of the stock fan.
+# The RPM figures below and the rule of thumb RPM ~ 7.9 * pwm + 87
+# (~2100 at pwm 255) describe that fan. With any other fan, re-run the
 # calibration (README) and re-check the idle floor and plateaus by ear.
 
 dbPath: "/var/lib/fan2go/fan2go.db"
@@ -29,14 +29,14 @@ curves:
         down: 4
       steps:
         # package °C -> pwm (0-255, raw because useUnscaledCurveValues)
-        # Equal ~21 pwm steps from the idle floor to the ceiling.
-        - 0: 74             # idle floor below 62 °C (~930 RPM)
-        - 62: 95
-        - 66: 116
-        - 70: 138
-        - 74: 159
-        - 77: 180
-        - 80: 201           # ~2490 RPM = former EC-curve ceiling
+        # Equal ~22 pwm steps from the idle floor to the ceiling.
+        - 0: 80             # idle floor below 62 °C (~700 RPM)
+        - 62: 102
+        - 66: 123
+        - 70: 145
+        - 74: 167
+        - 77: 188
+        - 80: 210           # ~1770 RPM, holds ~90 °C under a 16-thread stress
 
 fans:
   - id: cpu
@@ -47,11 +47,11 @@ fans:
     curve: cpu_steps
     useUnscaledCurveValues: true
     neverStop: true
-    minPwm: 74
-    startPwm: 74
-    maxPwm: 201
-    # Glide between plateaus at 3 pwm per 200 ms cycle (~180 RPM/s):
-    # floor -> max in ~9 s, one plateau step in ~2 s.
+    minPwm: 80
+    startPwm: 80
+    maxPwm: 210
+    # Glide between plateaus at 3 pwm per 200 ms cycle (~120 RPM/s):
+    # floor -> max in ~9 s, one plateau step in ~1.5 s.
     controlAlgorithm:
       direct:
         maxPwmChangePerCycle: 3

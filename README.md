@@ -4,7 +4,7 @@ Linux hwmon kernel module for the ITE IT5570 embedded controller on the **LatteP
 
 This fork is **LattePanda Sigma-only**: the probe is gated on a DMI match (`LattePanda` / `LattePanda Sigma`) and refuses to bind on anything else. The upstream project this was forked from targets white-label AMD mini PCs that happen to carry the same IT5570 chip ID but run completely different EC firmware with an incompatible register layout — this driver's constants would silently do the wrong thing there. If you have one of those AMD-based mini PCs, use the [upstream project](https://github.com/passiveEndeavour/it5570-fan) instead.
 
-The numbers below are used with a 92mm Arctic P9 PWM fan (modded from the original fan).
+The numbers below were measured with a 92mm Arctic P9 PWM fan (modded from the original fan), except in [Fan control with fan2go](#fan-control-with-fan2go), which uses a 92mm Noctua NF-A9 PWM.
 
 ## Features
 
@@ -137,7 +137,7 @@ echo 101 | sudo tee $HW/curve_full_temp
 echo 1   | sudo tee $HW/curve_commit
 ```
 
-Rule of thumb for picking values: RPM ≈ 12 × duty255 + 74. The driver logs every applied curve and every rejected commit or parameter set to the kernel log: `sudo dmesg | grep it5570` or `journalctl -kb -g it5570`. Note that `sensors` won't list the `curve_*` attributes — libsensors only knows standard hwmon names — so read them from sysfs as above.
+Rule of thumb for picking values: RPM ≈ 12 × duty255 + 74 for the Arctic P9 PWM, ≈ 7.9 × duty255 + 87 for the Noctua NF-A9 PWM. The driver logs every applied curve and every rejected commit or parameter set to the kernel log: `sudo dmesg | grep it5570` or `journalctl -kb -g it5570`. Note that `sensors` won't list the `curve_*` attributes — libsensors only knows standard hwmon names — so read them from sysfs as above.
 
 **Persisting across reboots:** the BIOS rewrites the curve registers at every boot. `make dkms-install` puts a commented template at `/etc/modprobe.d/it5570_fan-curve.conf`; uncomment its `options` line (all four values required) and the driver re-applies your curve on every module load:
 
@@ -155,17 +155,17 @@ Note: modprobe.d only affects `modprobe` and the boot-time autoload — `make in
 
 ### Fan control with fan2go
 
-The EC auto curve is a single straight line evaluated on whole degrees. At slope 3, every 1 °C step moves the duty target by 3/255 (~36 RPM), so the ordinary 1–3 °C wobble of an idle CPU turns into a slow, audible swell that repeats every few seconds. The firmware's ramp limiter (~2 duty steps/s) also needs about a minute to climb from idle to the cap. Neither can be changed through the four curve parameters.
+The EC auto curve is a single straight line evaluated on whole degrees. At slope 3, every 1 °C step moves the duty target by 3/255 (~24 RPM), so the ordinary 1–3 °C wobble of an idle CPU turns into a slow, audible swell that repeats every few seconds. The firmware's ramp limiter (~2 duty steps/s) also needs about a minute to climb from idle to the cap. Neither can be changed through the four curve parameters.
 
 [fan2go](https://github.com/markusressel/fan2go) fixes both from userspace while the driver stays a plain hwmon driver. The example [`fan2go.yaml`](fan2go.yaml) in this repo:
 
 - reads the CPU package temperature from `coretemp`, which tracks load faster than the EC sensor, averaged over 5 s so short spikes don't move the fan
-- uses a `staircase` curve: fixed speed plateaus from ~930 RPM at idle up to 201/255 (~2490 RPM) at 80 °C
+- uses a `staircase` curve: fixed speed plateaus from ~700 RPM at idle up to 210/255 (~1770 RPM) at 80 °C
 - rises to a higher plateau immediately, but falls back only once the temperature is 4 °C below that plateau's threshold (`hysteresis.down`)
-- glides between plateaus at 3 pwm per 200 ms (~180 RPM/s), so idle to the cap takes ~9 s
+- glides between plateaus at 3 pwm per 200 ms (~120 RPM/s), so idle to the cap takes ~9 s
 - never stops the fan (`neverStop`, `minPwm`) and hands control back to the EC curve when fan2go exits (`onExit: restore` → `pwm1_enable=2`)
 
-The plateau values are tuned for the 92 mm Arctic P9 PWM CO listed under [Tested Hardware](#tested-hardware), not the stock fan. With a different fan, re-run the calibration (below) and re-check the idle floor and plateaus by ear.
+The plateau values are tuned for a 92 mm Noctua NF-A9 PWM, not the stock fan. With a different fan, re-run the calibration (below) and re-check the idle floor and plateaus by ear.
 
 The example is written for fan2go **0.16.0**. The fan2go README on GitHub tracks unreleased code and documents keys that 0.16.0 doesn't accept, so check `fan2go version` against it.
 
